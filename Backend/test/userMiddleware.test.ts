@@ -9,14 +9,10 @@ const USER_ID = 'f7d8bd25-52d0-44d8-9d28-74f733f97bd9';
 
 function setSupabaseEnvironment(): () => void {
   const previousVariables = {
-    SUPABASE_URL: process.env.SUPABASE_URL,
     SUPABASE_PROJECT_URL: process.env.SUPABASE_PROJECT_URL,
-    SUPABASE_PUBLISHABLE_KEY: process.env.SUPABASE_PUBLISHABLE_KEY,
     SUPABASE_PUBLISH_KEY: process.env.SUPABASE_PUBLISH_KEY,
   };
 
-  delete process.env.SUPABASE_URL;
-  delete process.env.SUPABASE_PUBLISHABLE_KEY;
   process.env.SUPABASE_PROJECT_URL = 'https://tomato-test.supabase.co';
   process.env.SUPABASE_PUBLISH_KEY = 'sb_publishable_test';
 

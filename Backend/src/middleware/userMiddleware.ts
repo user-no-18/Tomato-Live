@@ -18,24 +18,10 @@ const ROLE_LABELS: Record<UserRole, string> = {
   admin: 'admins',
 };
 
-function getSupabaseConfig(): { url: URL; publishableKey: string } {
-  const rawUrl = process.env.SUPABASE_URL ?? process.env.SUPABASE_PROJECT_URL;
-  const publishableKey =
-    process.env.SUPABASE_PUBLISHABLE_KEY ??
-    process.env.SUPABASE_PUBLISH_KEY ??
-    process.env.SUPABASE_ANON_KEY;
-
-  if (!rawUrl || !publishableKey) {
-    throw new ApiError(
-      500,
-      'AUTH_CONFIGURATION_ERROR',
-      'Supabase Auth is not configured',
-    );
-  }
-
-  let url: URL;
+function getSupabaseConfig(): { supabaseProjectUrl: URL; publishableKey: string } {
+  let supabaseProjectUrl: URL;
   try {
-    url = new URL(rawUrl);
+    supabaseProjectUrl = new URL(process.env.SUPABASE_PROJECT_URL ?? '');
   } catch {
     throw new ApiError(
       500,
@@ -44,8 +30,8 @@ function getSupabaseConfig(): { url: URL; publishableKey: string } {
     );
   }
 
-  const localHosts = new Set(['localhost', '127.0.0.1', '[::1]']);
-  if (url.protocol !== 'https:' && !localHosts.has(url.hostname)) {
+  const publishableKey = process.env.SUPABASE_PUBLISH_KEY;
+  if (!publishableKey) {
     throw new ApiError(
       500,
       'AUTH_CONFIGURATION_ERROR',
@@ -53,7 +39,19 @@ function getSupabaseConfig(): { url: URL; publishableKey: string } {
     );
   }
 
-  return { url, publishableKey };
+  const localHosts = new Set(['localhost', '127.0.0.1', '[::1]']);
+  if (
+    supabaseProjectUrl.protocol !== 'https:' &&
+    !localHosts.has(supabaseProjectUrl.hostname)
+  ) {
+    throw new ApiError(
+      500,
+      'AUTH_CONFIGURATION_ERROR',
+      'Supabase Auth is not configured',
+    );
+  }
+
+  return { supabaseProjectUrl, publishableKey };
 }
 
 function unauthorized(): ApiError {
@@ -67,13 +65,16 @@ export const userMiddleware: RequestHandler = async (req, res, next): Promise<vo
     return;
   }
 
-  const { url, publishableKey } = getSupabaseConfig();
+  const { supabaseProjectUrl, publishableKey } = getSupabaseConfig();
   const headers = {
     apikey: publishableKey,
     Authorization: `Bearer ${token}`,
   };
 
-  const authResponse = await fetch(new URL('/auth/v1/user', url), { headers });
+  const authResponse = await fetch(
+    new URL('/auth/v1/user', supabaseProjectUrl),
+    { headers },
+  );
   if (authResponse.status === 401 || authResponse.status === 403) {
     next(unauthorized());
     return;
@@ -89,7 +90,7 @@ export const userMiddleware: RequestHandler = async (req, res, next): Promise<vo
     return;
   }
 
-  const profileUrl = new URL('/rest/v1/users', url);
+  const profileUrl = new URL('/rest/v1/users', supabaseProjectUrl);
   profileUrl.searchParams.set('id', `eq.${authUser.data.id}`);
   profileUrl.searchParams.set('select', 'id,role');
 
