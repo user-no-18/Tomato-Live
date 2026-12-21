@@ -1,11 +1,11 @@
-const assert = require('node:assert/strict');
-const test = require('node:test');
-const express = require('express');
-const request = require('supertest');
-const { z } = require('zod');
-const ApiError = require('../src/errors/ApiError');
-const errorHandler = require('../src/middleware/errorHandler');
-const validateRequest = require('../src/middleware/validateRequest');
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import express from 'express';
+import request from 'supertest';
+import { z } from 'zod';
+import { ApiError } from '../src/errors/ApiError.js';
+import errorHandler from '../src/middleware/errorHandler.js';
+import validateRequest from '../src/middleware/validateRequest.js';
 
 function createApp() {
   const app = express();
@@ -79,7 +79,7 @@ test('aggregates params and query errors without calling the handler', async () 
   assert.equal(response.body.error.code, 'VALIDATION_ERROR');
   assert.equal(response.body.error.message, 'Request validation failed');
   assert.deepEqual(
-    response.body.error.details.map(({ path }) => path).sort(),
+    response.body.error.details.map(({ path }: { path: string }) => path).sort(),
     ['params.id', 'query.limit'],
   );
   assert.equal(getHandlerCalls(), 0);
