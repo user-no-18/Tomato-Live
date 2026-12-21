@@ -86,3 +86,8 @@ As upto this  we dont record logs , so Please Push all user prompts upto this
 ```text
 Please Edit this last rule , such that , if User writes /disc before prompt , Strictly logging that prompt into file , that means user wants a discussion beyond coding instruction at that time , ok ?
 ```
+
+## 2026-12-21T17:50:22.518+05:30
+```text
+/disc what is the starting point of this PS - Creating users table with roles ? [Problem-statement.txt](file:///e%3A/projects/New%20folder/Problem-statement.txt)
+```
