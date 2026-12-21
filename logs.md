@@ -81,3 +81,8 @@ automatic .agents & supabase skills ?
 Maintain a append- [logs.md](file:///e%3A/projects/New%20folder/logs.md) only file to log user prompt with timestamp .
 As upto this  we dont record logs , so Please Push all user prompts upto this
 ```
+
+## 2026-12-21T17:45:30.921+05:30
+```text
+Please Edit this last rule , such that , if User writes /disc before prompt , Strictly logging that prompt into file , that means user wants a discussion beyond coding instruction at that time , ok ?
+```
