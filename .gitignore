@@ -49,3 +49,5 @@ obj/
 .DS_Store
 Thumbs.db
 desktop.ini
+logs.md
+/.agents/skills/supabase-postgres-best-practices/
