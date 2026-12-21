@@ -1,0 +1,50 @@
+# Environment files and local secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.agents/rules/rules.md
+
+# Logs and temporary files
+*.log
+logs/
+tmp/
+temp/
+
+# Node.js and frontend build artifacts
+node_modules/
+dist/
+coverage/
+.next/
+.nuxt/
+.output/
+.vite/
+playwright-report/
+test-results/
+
+# Python caches and virtual environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# JVM build artifacts
+.gradle/
+build/
+target/
+
+# .NET build artifacts
+bin/
+obj/
+*.user
+*.suo
+
+# Editor and operating-system files
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
