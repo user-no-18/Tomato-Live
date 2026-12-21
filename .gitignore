@@ -45,6 +45,7 @@ obj/
 
 # Editor and operating-system files
 .idea/
+.claude/
 .DS_Store
 Thumbs.db
 desktop.ini
