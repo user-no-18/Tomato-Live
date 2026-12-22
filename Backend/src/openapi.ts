@@ -97,6 +97,67 @@ export const openApiSpec = {
         },
       },
     },
+    '/api/payments/webhook': {
+      post: {
+        summary: 'Receive a signed mock payment success event',
+        parameters: [
+          {
+            name: 'X-Signature',
+            in: 'header',
+            required: true,
+            description: 't=<unix seconds>,v1=<HMAC-SHA256 hex digest>',
+            schema: { type: 'string' },
+          },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['id', 'type', 'data'],
+                properties: {
+                  id: { type: 'string', minLength: 1, maxLength: 255 },
+                  type: { type: 'string', enum: ['payment.succeeded'] },
+                  data: {
+                    type: 'object',
+                    additionalProperties: false,
+                    required: ['order_id', 'amount'],
+                    properties: {
+                      order_id: { type: 'string', format: 'uuid' },
+                      amount: { type: 'number', minimum: 0 },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': {
+            description: 'Payment event processed or already processed',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['received', 'duplicate'],
+                  properties: {
+                    received: { type: 'boolean', enum: [true] },
+                    duplicate: { type: 'boolean' },
+                  },
+                },
+              },
+            },
+          },
+          '400': { description: 'Invalid request body or event payload' },
+          '401': { description: 'Signature is invalid or outside the timestamp tolerance' },
+          '404': { description: 'Order not found' },
+          '409': { description: 'Amount or payment event conflicts with the order' },
+          '503': { description: 'Payment persistence is unavailable' },
+        },
+      },
+    },
   },
   components: {
     securitySchemes: {

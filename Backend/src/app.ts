@@ -7,6 +7,10 @@ import { createOrdersController } from './orders/orders.controller.js';
 import { createOrdersRepository } from './orders/orders.repository.js';
 import { createOrdersRouter } from './orders/orders.routes.js';
 import { createOrdersService } from './orders/orders.service.js';
+import { createPaymentsController } from './payments/payments.controller.js';
+import { createPaymentsRepository } from './payments/payments.repository.js';
+import { createPaymentsRouter } from './payments/payments.routes.js';
+import { createPaymentsService } from './payments/payments.service.js';
 import { openApiSpec } from './openapi.js';
 
 const app = express();
@@ -14,8 +18,11 @@ const repositoryForToken = createOrdersRepository();
 const createService = (accessToken: string) =>
   createOrdersService(repositoryForToken(accessToken));
 const ordersController = createOrdersController(createService);
+const paymentsService = createPaymentsService(createPaymentsRepository());
+const paymentsController = createPaymentsController(paymentsService);
 
 app.use(helmet());
+app.use('/api/payments', createPaymentsRouter(paymentsController));
 app.use(express.json({ limit: '256kb' }));
 app.use('/api/orders', createOrdersRouter(ordersController));
 app.get('/openapi.json', (req, res) => res.json(openApiSpec));

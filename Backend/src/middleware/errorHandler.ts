@@ -18,6 +18,15 @@ function isMalformedJson(error: unknown): boolean {
   );
 }
 
+function isPayloadTooLarge(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'type' in error &&
+    error.type === 'entity.too.large'
+  );
+}
+
 function normalizeError(error: unknown): ApiError {
   if (error instanceof ApiError) {
     return error;
@@ -25,6 +34,10 @@ function normalizeError(error: unknown): ApiError {
 
   if (isMalformedJson(error)) {
     return new ApiError(400, 'INVALID_JSON', 'Request body contains invalid JSON');
+  }
+
+  if (isPayloadTooLarge(error)) {
+    return new ApiError(413, 'PAYLOAD_TOO_LARGE', 'Request body exceeds the allowed size');
   }
 
   return new ApiError(500, 'INTERNAL_SERVER_ERROR', 'Internal server error');
