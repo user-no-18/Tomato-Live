@@ -5,15 +5,78 @@ Tomato does 50,000 orders a day in one city. When food is ready, the nearest fre
 Order API, an async dispatch worker driven by a queue (never inside the HTTP request), rider location ingestion (pings every 5 seconds), and a realtime gateway (WebSocket or SSE) for tracking. One deployable with clear modules is fine.
 
 ## Required contract
-POST /api/orders (with an Idempotency-Key header), POST /api/orders/:id/status, POST /api/riders/:id/location, POST /api/riders/:id/offers/:offerId/accept, GET /api/orders/:id, and GET /api/orders/:id/track (SSE) or a WebSocket channel documented in the README. OpenAPI docs at /docs.
 
-### Test hooks our automated tests use (keep them exactly):
+- `POST /api/orders` (with an `Idempotency-Key` header)
+- `POST /api/orders/:id/status`
+- `POST /api/riders/:id/location`
+- `POST /api/riders/:id/offers/:offerId/accept`
+- `GET /api/orders/:id`
+- `GET /api/orders/:id/track` (SSE) or a WebSocket channel documented in the README
 
-POST /api/eval/actors with {"riders": n, "restaurants": n, "customers": n, "near": {"lat", "lng"}, "rider_capacity": 2} returns {"riders": [{"id", "token", "capacity"}], "restaurants": [{"id", "token"}], "customers": [{"id", "token"}]}. Enable it with an env flag on your deployment.
-GET /api/riders/:id/offers returns {"offers": [{"offer_id", "order_id"}]} for that rider.
-Payment webhook at POST /api/payments/webhook, body {"id", "type": "payment.succeeded", "data": {"order_id", "amount"}}, header X-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<raw body>")>. Set the webhook secret on your deployment to whsec_aiopen_r2_test so our tests can sign events.
-Order JSON includes id, status and total.
-Your GitHub repo must be public, created after the brief unlocks.
+OpenAPI docs at `/docs`.
+
+
+### Test hooks used by the automated tests (keep them exactly)
+
+#### 1. Create test actors
+
+`POST /api/eval/actors`
+
+Enable it with an env flag on your deployment.
+
+**Request**
+```json
+{
+  "riders": n,
+  "restaurants": n,
+  "customers": n,
+  "near": {"lat", "lng"},
+  "rider_capacity": 2
+}
+```
+
+**Response**
+```json
+{
+  "riders": [{"id", "token", "capacity"}],
+  "restaurants": [{"id", "token"}],
+  "customers": [{"id", "token"}]
+}
+```
+
+#### 2. Get a rider's offers
+
+`GET /api/riders/:id/offers`
+
+Returns the offers for that rider:
+```json
+{"offers": [{"offer_id", "order_id"}]}
+```
+
+#### 3. Payment webhook
+
+`POST /api/payments/webhook`
+
+**Body**
+```json
+{
+  "id",
+  "type": "payment.succeeded",
+  "data": {"order_id", "amount"}
+}
+```
+
+**Header**
+```
+X-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<raw body>")>
+```
+
+**Secret:** set the webhook secret on your deployment to `whsec_aiopen_r2_test` so the tests can sign events.
+
+#### 4. Other requirements
+
+- Order JSON includes `id`, `status` and `total`.
+- Your GitHub repo must be public, created after the brief unlocks.
 
 ## Core requirements
 ### Mandatory
