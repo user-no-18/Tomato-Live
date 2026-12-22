@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ApiError } from '../src/errors/ApiError.js';
 import {
   ORDER_TRANSITION_TABLE,
+  OrderTransitionError,
   assertOrderTransition,
   type OrderStatus,
   type TransitionActor,
@@ -24,14 +24,12 @@ function actor(role: TransitionActor['role'], id: string): TransitionActor {
   return { role, id };
 }
 
-function expectApiError(
+function expectTransitionError(
   action: () => void,
-  statusCode: number,
   code: string,
 ): void {
   assert.throws(action, (error: unknown) => {
-    assert.ok(error instanceof ApiError);
-    assert.equal(error.statusCode, statusCode);
+    assert.ok(error instanceof OrderTransitionError);
     assert.equal(error.code, code);
     return true;
   });
@@ -65,7 +63,7 @@ test('restaurant can accept only its paid order', () => {
     ),
   );
 
-  expectApiError(
+  expectTransitionError(
     () =>
       assertOrderTransition(
         'PLACED',
@@ -73,10 +71,9 @@ test('restaurant can accept only its paid order', () => {
         actor('restaurant', RESTAURANT_ID),
         { ...context, paymentSucceeded: false },
       ),
-    409,
     'PAYMENT_REQUIRED',
   );
-  expectApiError(
+  expectTransitionError(
     () =>
       assertOrderTransition(
         'PLACED',
@@ -84,7 +81,6 @@ test('restaurant can accept only its paid order', () => {
         actor('restaurant', 'another-restaurant'),
         context,
       ),
-    403,
     'FORBIDDEN',
   );
 });
@@ -116,12 +112,11 @@ test('enforces the requested cancellation roles and order ownership', () => {
     assertOrderTransition('ACCEPTED', 'CANCELLED', actor('admin', 'admin-user'), context),
   );
 
-  expectApiError(
+  expectTransitionError(
     () => assertOrderTransition('ACCEPTED', 'CANCELLED', actor('customer', CUSTOMER_ID), context),
-    403,
     'FORBIDDEN',
   );
-  expectApiError(
+  expectTransitionError(
     () =>
       assertOrderTransition(
         'PLACED',
@@ -129,7 +124,6 @@ test('enforces the requested cancellation roles and order ownership', () => {
         actor('customer', 'another-customer'),
         context,
       ),
-    403,
     'FORBIDDEN',
   );
 });
@@ -158,27 +152,23 @@ test('requires the assigned rider while allowing explicit admin overrides', () =
     ),
   );
 
-  expectApiError(
+  expectTransitionError(
     () => assertOrderTransition('READY', 'PICKED_UP', actor('rider', 'other-rider'), context),
-    403,
     'FORBIDDEN',
   );
 });
 
 test('admin cannot bypass the transition graph', () => {
-  expectApiError(
+  expectTransitionError(
     () => assertOrderTransition('PLACED', 'DELIVERED', actor('admin', 'admin-user'), context),
-    409,
     'INVALID_ORDER_TRANSITION',
   );
-  expectApiError(
+  expectTransitionError(
     () => assertOrderTransition('DELIVERED', 'CANCELLED', actor('admin', 'admin-user'), context),
-    409,
     'INVALID_ORDER_TRANSITION',
   );
-  expectApiError(
+  expectTransitionError(
     () => assertOrderTransition('ACCEPTED', 'READY', actor('admin', 'admin-user'), context),
-    403,
     'FORBIDDEN',
   );
 });

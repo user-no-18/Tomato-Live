@@ -1,6 +1,7 @@
 import type { RequestHandler } from 'express';
 import { z } from 'zod';
 import { USER_ROLES, type UserRole } from '../auth/user.js';
+import { createSupabaseHeaders, getSupabaseConfig } from '../config/supabase.js';
 import { ApiError } from '../errors/ApiError.js';
 
 const authUserSchema = z.object({ id: z.string().uuid() }).passthrough();
@@ -18,42 +19,6 @@ const ROLE_LABELS: Record<UserRole, string> = {
   admin: 'admins',
 };
 
-function getSupabaseConfig(): { supabaseProjectUrl: URL; publishableKey: string } {
-  let supabaseProjectUrl: URL;
-  try {
-    supabaseProjectUrl = new URL(process.env.SUPABASE_PROJECT_URL ?? '');
-  } catch {
-    throw new ApiError(
-      500,
-      'AUTH_CONFIGURATION_ERROR',
-      'Supabase Auth is not configured',
-    );
-  }
-
-  const publishableKey = process.env.SUPABASE_PUBLISH_KEY;
-  if (!publishableKey) {
-    throw new ApiError(
-      500,
-      'AUTH_CONFIGURATION_ERROR',
-      'Supabase Auth is not configured',
-    );
-  }
-
-  const localHosts = new Set(['localhost', '127.0.0.1', '[::1]']);
-  if (
-    supabaseProjectUrl.protocol !== 'https:' &&
-    !localHosts.has(supabaseProjectUrl.hostname)
-  ) {
-    throw new ApiError(
-      500,
-      'AUTH_CONFIGURATION_ERROR',
-      'Supabase Auth is not configured',
-    );
-  }
-
-  return { supabaseProjectUrl, publishableKey };
-}
-
 function unauthorized(): ApiError {
   return new ApiError(401, 'UNAUTHENTICATED', 'A valid bearer token is required');
 }
@@ -65,11 +30,8 @@ export const userMiddleware: RequestHandler = async (req, res, next): Promise<vo
     return;
   }
 
-  const { supabaseProjectUrl, publishableKey } = getSupabaseConfig();
-  const headers = {
-    apikey: publishableKey,
-    Authorization: `Bearer ${token}`,
-  };
+  const { supabaseProjectUrl, publishKey } = getSupabaseConfig();
+  const headers = createSupabaseHeaders(token, publishKey);
 
   const authResponse = await fetch(
     new URL('/auth/v1/user', supabaseProjectUrl),
@@ -117,6 +79,7 @@ export const userMiddleware: RequestHandler = async (req, res, next): Promise<vo
   }
 
   req.user = { id: authUser.data.id, role: profile.role };
+  req.supabaseAccessToken = token;
   next();
 };
 

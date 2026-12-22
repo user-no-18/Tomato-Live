@@ -1,5 +1,4 @@
 import type { UserRole } from '../auth/user.js';
-import { ApiError } from '../errors/ApiError.js';
 
 export const ORDER_STATUSES = [
   'PLACED',
@@ -29,6 +28,18 @@ export interface TransitionContext {
   customerId: string | null;
   restaurantId: string | null;
   assignedRiderId: string | null;
+}
+
+export type OrderTransitionErrorCode =
+  | 'INVALID_ORDER_TRANSITION'
+  | 'FORBIDDEN'
+  | 'PAYMENT_REQUIRED';
+
+export class OrderTransitionError extends Error {
+  constructor(readonly code: OrderTransitionErrorCode, message: string) {
+    super(message);
+    this.name = 'OrderTransitionError';
+  }
 }
 
 export const ORDER_TRANSITION_TABLE: Readonly<
@@ -75,37 +86,43 @@ export function assertOrderTransition(
 ): void {
   const transition = ORDER_TRANSITION_TABLE[from].find((candidate) => candidate.to === to);
   if (!transition) {
-    throw new ApiError(
-      409,
+    throw new OrderTransitionError(
       'INVALID_ORDER_TRANSITION',
       `Order cannot transition from ${from} to ${to}`,
     );
   }
 
   if (!transition.allowedRoles.includes(actor.role)) {
-    throw new ApiError(
-      403,
+    throw new OrderTransitionError(
       'FORBIDDEN',
       `Role ${actor.role} cannot transition an order from ${from} to ${to}`,
     );
   }
 
   if (actor.role === 'customer' && context.customerId !== actor.id) {
-    throw new ApiError(403, 'FORBIDDEN', 'Only the customer who placed the order can cancel it');
+    throw new OrderTransitionError(
+      'FORBIDDEN',
+      'Only the customer who placed the order can cancel it',
+    );
   }
   if (actor.role === 'restaurant' && context.restaurantId !== actor.id) {
-    throw new ApiError(403, 'FORBIDDEN', 'Only the order restaurant can change its status');
+    throw new OrderTransitionError(
+      'FORBIDDEN',
+      'Only the order restaurant can change its status',
+    );
   }
   if (
     transition.requiresAssignedRider &&
     actor.role === 'rider' &&
     context.assignedRiderId !== actor.id
   ) {
-    throw new ApiError(403, 'FORBIDDEN', 'Only the assigned rider can change this order status');
+    throw new OrderTransitionError(
+      'FORBIDDEN',
+      'Only the assigned rider can change this order status',
+    );
   }
   if (transition.requiresPaymentSucceeded && !context.paymentSucceeded) {
-    throw new ApiError(
-      409,
+    throw new OrderTransitionError(
       'PAYMENT_REQUIRED',
       'Order cannot be accepted until payment succeeds',
     );
