@@ -11,6 +11,7 @@ const ORDER_ID = '4c4a0da2-9089-48e7-b890-f80d17cabc04';
 interface SupabaseMockOptions {
   role?: string;
   createResult?: unknown;
+  transitionResult?: unknown;
   orderRows?: unknown;
 }
 
@@ -47,6 +48,13 @@ function mockSupabase(options: SupabaseMockOptions = {}): {
         options.createResult ?? {
           replayed: false,
           order: { id: ORDER_ID, status: 'PLACED', total: 25.5 },
+        },
+      );
+    }
+    if (url.pathname === '/rest/v1/rpc/transition_order_status') {
+      return jsonResponse(
+        options.transitionResult ?? {
+          order: { id: ORDER_ID, status: 'ACCEPTED', payment_status: 'SUCCEEDED', total: 25.5 },
         },
       );
     }
@@ -225,6 +233,7 @@ test('returns order details for an authorized participant', async () => {
       {
         id: ORDER_ID,
         status: 'PLACED',
+        payment_status: 'PENDING',
         total: 25.5,
         restaurant_id: RESTAURANT_ID,
         delivery_address: '42 Tomato Street',
@@ -251,6 +260,7 @@ test('returns order details for an authorized participant', async () => {
 
     assert.equal(response.status, 200);
     assert.equal(response.body.id, ORDER_ID);
+    assert.equal(response.body.payment_status, 'PENDING');
     assert.equal(response.body.total, 25.5);
     assert.equal(response.body.items.length, 1);
     assert.equal(response.body.items[0].item_name, 'Tomato bowl');
@@ -296,6 +306,68 @@ test('validates the order ID before querying Supabase', async () => {
       supabase.calls.some(({ url }) => url.pathname === '/rest/v1/orders'),
       false,
     );
+  } finally {
+    supabase.restore();
+  }
+});
+
+test('transitions an order status via the atomic RPC', async () => {
+  const supabase = mockSupabase({ role: 'restaurant' });
+  try {
+    const response = await request(app)
+      .post(`/api/orders/${ORDER_ID}/status`)
+      .set('Authorization', 'Bearer test-access-token')
+      .send({ status: 'ACCEPTED' });
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(response.body, {
+      id: ORDER_ID,
+      status: 'ACCEPTED',
+      payment_status: 'SUCCEEDED',
+      total: 25.5,
+    });
+  } finally {
+    supabase.restore();
+  }
+});
+
+test('blocks accepting an unpaid order with 409 PAYMENT_REQUIRED', async () => {
+  const supabase = mockSupabase({
+    role: 'restaurant',
+    transitionResult: { error: 'PAYMENT_REQUIRED' },
+  });
+  try {
+    const response = await request(app)
+      .post(`/api/orders/${ORDER_ID}/status`)
+      .set('Authorization', 'Bearer test-access-token')
+      .send({ status: 'ACCEPTED' });
+
+    assert.equal(response.status, 409);
+    assert.equal(response.body.error.code, 'PAYMENT_REQUIRED');
+  } finally {
+    supabase.restore();
+  }
+});
+
+test('rejects illegal transitions and unknown status strings', async () => {
+  const supabase = mockSupabase({
+    role: 'admin',
+    transitionResult: { error: 'INVALID_ORDER_TRANSITION' },
+  });
+  try {
+    const illegal = await request(app)
+      .post(`/api/orders/${ORDER_ID}/status`)
+      .set('Authorization', 'Bearer test-access-token')
+      .send({ status: 'DELIVERED' });
+    assert.equal(illegal.status, 409);
+    assert.equal(illegal.body.error.code, 'INVALID_ORDER_TRANSITION');
+
+    const badEnum = await request(app)
+      .post(`/api/orders/${ORDER_ID}/status`)
+      .set('Authorization', 'Bearer test-access-token')
+      .send({ status: 'COOKING' });
+    assert.equal(badEnum.status, 400);
+    assert.equal(badEnum.body.error.code, 'VALIDATION_ERROR');
   } finally {
     supabase.restore();
   }

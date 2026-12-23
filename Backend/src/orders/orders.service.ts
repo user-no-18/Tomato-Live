@@ -1,4 +1,4 @@
-import type { CreateOrderRequest } from './orders.schemas.js';
+import type { CreateOrderRequest, TransitionOrderRequest } from './orders.schemas.js';
 import type { OrderStatus } from './orderTransitions.js';
 
 export interface OrderSummary {
@@ -7,7 +7,11 @@ export interface OrderSummary {
   total: number;
 }
 
+export const PAYMENT_STATUSES = ['PENDING', 'SUCCEEDED', 'FAILED', 'REFUNDED'] as const;
+export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
+
 export interface OrderDetails extends OrderSummary {
+  payment_status: PaymentStatus;
   restaurant_id: string;
   delivery_address: string;
   delivery_lat: number | null;
@@ -37,19 +41,33 @@ export type CreateOrderRecordResult =
   | { replayed: boolean; order: OrderSummary }
   | { error: 'IDEMPOTENCY_CONFLICT' | 'INVALID_ITEMS' | 'INVALID_ORDER' };
 
+export interface OrderSummaryWithPayment extends OrderSummary {
+  payment_status: PaymentStatus;
+}
+
+export type TransitionOrderRecordResult =
+  | { order: OrderSummaryWithPayment }
+  | { error: 'INVALID_ORDER_TRANSITION' | 'FORBIDDEN' | 'PAYMENT_REQUIRED' | 'ORDER_NOT_FOUND' };
+
 export interface OrdersRepository {
   createOrder(
     idempotencyKey: string,
     input: CreateOrderRequest,
   ): Promise<OrderRepositoryResult<CreateOrderRecordResult>>;
   getOrder(orderId: string): Promise<OrderRepositoryResult<OrderDetails | undefined>>;
+  transitionOrderStatus(
+    orderId: string,
+    toStatus: TransitionOrderRequest['status'],
+  ): Promise<OrderRepositoryResult<TransitionOrderRecordResult>>;
 }
 
 export type OrderServiceError =
   | OrderRepositoryError
   | 'IDEMPOTENCY_CONFLICT'
   | 'INVALID_ORDER'
-  | 'ORDER_NOT_FOUND';
+  | 'ORDER_NOT_FOUND'
+  | 'INVALID_ORDER_TRANSITION'
+  | 'PAYMENT_REQUIRED';
 
 export type CreateOrderResult =
   | { ok: true; order: OrderSummary; replayed: boolean }
@@ -59,12 +77,20 @@ export type GetOrderResult =
   | { ok: true; order: OrderDetails }
   | { ok: false; error: OrderServiceError };
 
+export type TransitionOrderResult =
+  | { ok: true; order: OrderSummaryWithPayment }
+  | { ok: false; error: OrderServiceError };
+
 export interface OrdersService {
   createOrder(
     idempotencyKey: string,
     input: CreateOrderRequest,
   ): Promise<CreateOrderResult>;
   getOrder(orderId: string): Promise<GetOrderResult>;
+  transitionOrderStatus(
+    orderId: string,
+    toStatus: TransitionOrderRequest['status'],
+  ): Promise<TransitionOrderResult>;
 }
 
 export function createOrdersService(repository: OrdersRepository): OrdersService {
@@ -100,6 +126,19 @@ export function createOrdersService(repository: OrdersRepository): OrdersService
       }
 
       return { ok: true, order: result.value };
+    },
+
+    async transitionOrderStatus(orderId, toStatus) {
+      const result = await repository.transitionOrderStatus(orderId, toStatus);
+      if (!result.ok) {
+        return result;
+      }
+
+      if ('error' in result.value) {
+        return { ok: false, error: result.value.error };
+      }
+
+      return { ok: true, order: result.value.order };
     },
   };
 }

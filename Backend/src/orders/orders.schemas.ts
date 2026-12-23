@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ORDER_STATUSES } from './orderTransitions.js';
 
 export const createOrderBodySchema = z
   .object({
@@ -44,6 +45,12 @@ export const createOrderBodySchema = z
 
 export const orderIdParamsSchema = z.object({ id: z.string().uuid() });
 export const idempotencyKeySchema = z.string().trim().min(1).max(255);
+export const transitionOrderBodySchema = z
+  .object({
+    status: z.enum(ORDER_STATUSES),
+  })
+  .strict();
 
 export type CreateOrderRequest = z.infer<typeof createOrderBodySchema>;
 export type OrderIdParams = z.infer<typeof orderIdParamsSchema>;
+export type TransitionOrderRequest = z.infer<typeof transitionOrderBodySchema>;

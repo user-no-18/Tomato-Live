@@ -1,13 +1,15 @@
 import { z } from 'zod';
 import { createSupabaseHeaders, getSupabaseConfig } from '../config/supabase.js';
 import { ORDER_STATUSES } from './orderTransitions.js';
-import type {
-  CreateOrderRecordResult,
-  OrderDetails,
-  OrderRepositoryResult,
-  OrdersRepository,
+import {
+  PAYMENT_STATUSES,
+  type CreateOrderRecordResult,
+  type OrderDetails,
+  type OrderRepositoryResult,
+  type OrdersRepository,
+  type TransitionOrderRecordResult,
 } from './orders.service.js';
-import type { CreateOrderRequest } from './orders.schemas.js';
+import type { CreateOrderRequest, TransitionOrderRequest } from './orders.schemas.js';
 
 const orderSummarySchema = z.object({
   id: z.string().uuid(),
@@ -28,6 +30,7 @@ const createOrderResultSchema = z.union([
 const orderDetailsSchema = z.object({
   id: z.string().uuid(),
   status: z.enum(ORDER_STATUSES),
+  payment_status: z.enum(PAYMENT_STATUSES),
   total: z.number().finite().nonnegative(),
   restaurant_id: z.string().uuid(),
   delivery_address: z.string(),
@@ -45,6 +48,17 @@ const orderDetailsSchema = z.object({
     }),
   ),
 });
+
+const transitionOrderResultSchema = z.union([
+  z.object({
+    order: orderSummarySchema.extend({
+      payment_status: z.enum(PAYMENT_STATUSES),
+    }),
+  }),
+  z.object({
+    error: z.enum(['INVALID_ORDER_TRANSITION', 'FORBIDDEN', 'PAYMENT_REQUIRED', 'ORDER_NOT_FOUND']),
+  }),
+]);
 
 type FetchOrder = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 type OrdersRepositoryFactory = (accessToken: string) => OrdersRepository;
@@ -148,7 +162,7 @@ export function createOrdersRepository(
       orderUrl.searchParams.set('id', `eq.${orderId}`);
       orderUrl.searchParams.set(
         'select',
-        'id,status,total,restaurant_id,delivery_address,delivery_lat,delivery_lng,created_at,items:order_items(id,menu_item_id,item_name,quantity,unit_price,line_total)',
+        'id,status,payment_status,total,restaurant_id,delivery_address,delivery_lat,delivery_lng,created_at,items:order_items(id,menu_item_id,item_name,quantity,unit_price,line_total)',
       );
 
       const response = await request(fetchOrder, orderUrl, { headers });
@@ -170,6 +184,46 @@ export function createOrdersRepository(
       }
 
       return { ok: true, value: parsed.data[0] };
+    },
+
+    async transitionOrderStatus(
+      orderId: string,
+      toStatus: TransitionOrderRequest['status'],
+    ): Promise<OrderRepositoryResult<TransitionOrderRecordResult>> {
+      const { supabaseProjectUrl, publishKey } = getSupabaseConfig();
+      const headers = createSupabaseHeaders(accessToken, publishKey);
+      headers.set('Content-Type', 'application/json');
+
+      const response = await request(
+        fetchOrder,
+        new URL('/rest/v1/rpc/transition_order_status', supabaseProjectUrl),
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            p_order_id: orderId,
+            p_to_status: toStatus,
+          }),
+        },
+      );
+      if (!response.ok) {
+        return response;
+      }
+      if (!response.value.ok) {
+        return responseFailure(response.value.status);
+      }
+
+      const body = await readJson(response.value);
+      if (!body.ok) {
+        return body;
+      }
+
+      const parsed = transitionOrderResultSchema.safeParse(body.value);
+      if (!parsed.success) {
+        return failure('ORDER_STORE_INVALID_RESPONSE');
+      }
+
+      return { ok: true, value: parsed.data };
     },
   });
 }

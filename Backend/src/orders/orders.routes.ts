@@ -7,6 +7,7 @@ import {
   createOrderBodySchema,
   idempotencyKeySchema,
   orderIdParamsSchema,
+  transitionOrderBodySchema,
 } from './orders.schemas.js';
 
 const validateIdempotencyKey: RequestHandler = (req, res, next): void => {
@@ -48,6 +49,13 @@ export function createOrdersRouter(controller: OrdersController): Router {
     userMiddleware,
     validateRequest({ params: orderIdParamsSchema }),
     controller.get,
+  );
+
+  router.post(
+    '/:id/status',
+    userMiddleware,
+    validateRequest({ params: orderIdParamsSchema, body: transitionOrderBodySchema }),
+    controller.transitionStatus,
   );
 
   return router;
