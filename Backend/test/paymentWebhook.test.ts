@@ -39,7 +39,10 @@ function mockPaymentSupabase(options: PaymentMockOptions = {}): {
   globalThis.fetch = async (input, init) => {
     const url = input instanceof URL ? input : new URL(input.toString());
     calls.push(init === undefined ? { url } : { url, init });
-    if (url.pathname !== '/rest/v1/rpc/process_mock_payment_succeeded') {
+    if (
+      url.pathname !== '/rest/v1/rpc/process_mock_payment_succeeded' &&
+      url.pathname !== '/rest/v1/rpc/process_mock_payment_failed'
+    ) {
       return jsonResponse({ message: 'Unexpected Supabase request' }, 404);
     }
 
@@ -192,7 +195,7 @@ test('validates event payload only after signature verification', async () => {
     const body = Buffer.from(
       JSON.stringify({
         id: 'unsupported-event',
-        type: 'payment.failed',
+        type: 'payment.refunded',
         data: { order_id: ORDER_ID, amount: 25.5 },
       }),
     );
@@ -201,6 +204,74 @@ test('validates event payload only after signature verification', async () => {
     assert.equal(response.status, 400);
     assert.equal(response.body.error.code, 'INVALID_PAYMENT_EVENT');
     assert.equal(supabase.calls.length, 0);
+  } finally {
+    supabase.restore();
+  }
+});
+
+test('processes a signed payment.failed event and flags auto-cancellation', async () => {
+  const supabase = mockPaymentSupabase({
+    result: {
+      processed: true,
+      duplicate: false,
+      ignored: false,
+      auto_cancelled: true,
+      payment_status: 'FAILED',
+    },
+  });
+  try {
+    const body = Buffer.from(
+      JSON.stringify({
+        id: 'mock-failed-3',
+        type: 'payment.failed',
+        data: { order_id: ORDER_ID, amount: 25.5 },
+      }),
+    );
+    const response = await sendWebhook(body, signBody(body, supabase.secret));
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(response.body, {
+      received: true,
+      duplicate: false,
+      ignored: false,
+      auto_cancelled: true,
+    });
+    assert.equal(
+      supabase.calls[0]?.url.pathname,
+      '/rest/v1/rpc/process_mock_payment_failed',
+    );
+  } finally {
+    supabase.restore();
+  }
+});
+
+test('acknowledges out-of-order payment.failed without downgrading succeeded payment', async () => {
+  const supabase = mockPaymentSupabase({
+    result: {
+      processed: true,
+      duplicate: false,
+      ignored: true,
+      auto_cancelled: false,
+      payment_status: 'SUCCEEDED',
+    },
+  });
+  try {
+    const body = Buffer.from(
+      JSON.stringify({
+        id: 'mock-failed-late',
+        type: 'payment.failed',
+        data: { order_id: ORDER_ID, amount: 25.5 },
+      }),
+    );
+    const response = await sendWebhook(body, signBody(body, supabase.secret));
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(response.body, {
+      received: true,
+      duplicate: false,
+      ignored: true,
+      auto_cancelled: false,
+    });
   } finally {
     supabase.restore();
   }

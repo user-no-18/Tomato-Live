@@ -10,7 +10,9 @@ const rpcResultSchema = z.union([
   z.object({
     processed: z.literal(true),
     duplicate: z.boolean(),
-    payment_status: z.literal('SUCCEEDED'),
+    ignored: z.boolean().optional(),
+    auto_cancelled: z.boolean().optional(),
+    payment_status: z.enum(['PENDING', 'SUCCEEDED', 'FAILED', 'REFUNDED']),
   }),
   z.object({
     error: z.enum([
@@ -33,7 +35,7 @@ export function createPaymentsRepository(
   fetchPayment: FetchPayment = dynamicFetch,
 ): PaymentsRepository {
   return {
-    async processSucceededEvent(event: PaymentWebhookEvent): Promise<PaymentRepositoryResult> {
+    async processEvent(event: PaymentWebhookEvent): Promise<PaymentRepositoryResult> {
       const supabaseProjectUrl = getSupabaseProjectUrl();
       const secretKey = getSupabaseSecretKey();
       const headers = new Headers({
@@ -41,10 +43,15 @@ export function createPaymentsRepository(
         'Content-Type': 'application/json',
       });
 
+      const rpcName =
+        event.type === 'payment.failed'
+          ? 'process_mock_payment_failed'
+          : 'process_mock_payment_succeeded';
+
       let response: Response;
       try {
         response = await fetchPayment(
-          new URL('/rest/v1/rpc/process_mock_payment_succeeded', supabaseProjectUrl),
+          new URL(`/rest/v1/rpc/${rpcName}`, supabaseProjectUrl),
           {
             method: 'POST',
             headers,
@@ -84,7 +91,14 @@ export function createPaymentsRepository(
         return { ok: false, error: parsed.data.error };
       }
 
-      return { ok: true, duplicate: parsed.data.duplicate };
+      return {
+        ok: true,
+        duplicate: parsed.data.duplicate,
+        ...(parsed.data.ignored !== undefined ? { ignored: parsed.data.ignored } : {}),
+        ...(parsed.data.auto_cancelled !== undefined
+          ? { autoCancelled: parsed.data.auto_cancelled }
+          : {}),
+      };
     },
   };
 }

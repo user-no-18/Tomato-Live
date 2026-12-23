@@ -3,7 +3,7 @@ import { z } from 'zod';
 export const paymentWebhookEventSchema = z
   .object({
     id: z.string().min(1).max(255).refine((value) => value.trim().length > 0),
-    type: z.literal('payment.succeeded'),
+    type: z.enum(['payment.succeeded', 'payment.failed']),
     data: z
       .object({
         order_id: z.string().uuid(),

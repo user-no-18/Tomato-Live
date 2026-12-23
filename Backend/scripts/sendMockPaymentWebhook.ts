@@ -6,20 +6,21 @@ const argsSchema = z.tuple([
   z.string().uuid(),
   z.string().regex(/^\d+(?:\.\d{1,2})?$/),
   z.string().min(1).max(255).optional(),
+  z.enum(['payment.succeeded', 'payment.failed']).optional(),
 ]);
 
 const args = argsSchema.safeParse(process.argv.slice(2));
 if (!args.success) {
   throw new Error(
-    'Usage: npm run mock:payment -- <order-id> <amount> [event-id]',
+    'Usage: npm run mock:payment -- <order-id> <amount> [event-id] [payment.succeeded|payment.failed]',
   );
 }
 
-const [orderId, amountText, suppliedEventId] = args.data;
+const [orderId, amountText, suppliedEventId, eventType] = args.data;
 const amount = Number(amountText);
 const event = paymentWebhookEventSchema.parse({
   id: suppliedEventId ?? randomUUID(),
-  type: 'payment.succeeded',
+  type: eventType ?? 'payment.succeeded',
   data: { order_id: orderId, amount },
 });
 

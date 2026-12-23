@@ -9,27 +9,30 @@ export type PaymentRepositoryError =
   | 'PAYMENT_STORE_INVALID_RESPONSE';
 
 export type PaymentRepositoryResult =
-  | { ok: true; duplicate: boolean }
+  | {
+      ok: true;
+      duplicate: boolean;
+      ignored?: boolean;
+      autoCancelled?: boolean;
+    }
   | { ok: false; error: PaymentRepositoryError };
 
 export interface PaymentsRepository {
-  processSucceededEvent(event: PaymentWebhookEvent): Promise<PaymentRepositoryResult>;
+  processEvent(event: PaymentWebhookEvent): Promise<PaymentRepositoryResult>;
 }
 
 export type PaymentServiceError = PaymentRepositoryError;
 
-export type ProcessPaymentEventResult =
-  | { ok: true; duplicate: boolean }
-  | { ok: false; error: PaymentServiceError };
+export type ProcessPaymentEventResult = PaymentRepositoryResult;
 
 export interface PaymentsService {
-  processSucceededEvent(event: PaymentWebhookEvent): Promise<ProcessPaymentEventResult>;
+  processEvent(event: PaymentWebhookEvent): Promise<ProcessPaymentEventResult>;
 }
 
 export function createPaymentsService(repository: PaymentsRepository): PaymentsService {
   return {
-    async processSucceededEvent(event) {
-      return repository.processSucceededEvent(event);
+    async processEvent(event) {
+      return repository.processEvent(event);
     },
   };
 }

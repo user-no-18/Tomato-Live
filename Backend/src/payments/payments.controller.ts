@@ -32,13 +32,18 @@ export function createPaymentsController(service: PaymentsService): PaymentsCont
         return;
       }
 
-      const result = await service.processSucceededEvent(event);
+      const result = await service.processEvent(event);
       if (!result.ok) {
         next(toApiError(result.error));
         return;
       }
 
-      res.status(200).json({ received: true, duplicate: result.duplicate });
+      res.status(200).json({
+        received: true,
+        duplicate: result.duplicate,
+        ...(result.ignored !== undefined ? { ignored: result.ignored } : {}),
+        ...(result.autoCancelled !== undefined ? { auto_cancelled: result.autoCancelled } : {}),
+      });
     },
   };
 }
