@@ -1,5 +1,6 @@
 import type { RequestHandler } from 'express';
 import { ApiError } from '../errors/ApiError.js';
+import type { TrackingBroadcaster } from '../tracking/tracking.contracts.js';
 import type { CreateOrderRequest, TransitionOrderRequest } from './orders.schemas.js';
 import type { OrderServiceError, OrdersService } from './orders.service.js';
 
@@ -10,6 +11,7 @@ export interface OrdersController {
 }
 
 export type OrdersServiceFactory = (accessToken: string) => OrdersService;
+export type OrderReadyHook = (orderId: string, accessToken: string) => void;
 
 function toApiError(error: OrderServiceError): ApiError {
   switch (error) {
@@ -40,6 +42,8 @@ function toApiError(error: OrderServiceError): ApiError {
 
 export function createOrdersController(
   createService: OrdersServiceFactory,
+  onOrderReady?: OrderReadyHook,
+  broadcaster?: TrackingBroadcaster,
 ): OrdersController {
   const create: RequestHandler = async (req, res, next): Promise<void> => {
     const accessToken = req.supabaseAccessToken;
@@ -77,6 +81,20 @@ export function createOrdersController(
       return;
     }
 
+    if (broadcaster) {
+      void broadcaster.publish({
+        type: 'status',
+        order_id: orderId,
+        status: result.order.status,
+        timestamp: new Date().toISOString(),
+      });
+    }
+
+    if (result.order.status === 'READY' && onOrderReady) {
+      // Fire-and-forget enqueue so dispatch never runs inside the HTTP request.
+      onOrderReady(orderId, accessToken);
+    }
+
     res.json(result.order);
   };
 
@@ -97,6 +115,20 @@ export function createOrdersController(
     if (!result.ok) {
       next(toApiError(result.error));
       return;
+    }
+
+    if (broadcaster) {
+      void broadcaster.publish({
+        type: 'status',
+        order_id: orderId,
+        status: result.order.status,
+        timestamp: new Date().toISOString(),
+      });
+    }
+
+    if (result.order.status === 'READY' && onOrderReady) {
+      // Fire-and-forget enqueue so dispatch never runs inside the HTTP request.
+      onOrderReady(orderId, accessToken);
     }
 
     res.json(result.order);
