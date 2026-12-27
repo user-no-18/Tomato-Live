@@ -7,8 +7,11 @@ export const openApiSpec = {
       'Interactive API docs for testing valid flows and tricky edge cases (idempotency, price tampering, state transitions, signed webhooks, payment failure & auto-cancel). Seeded IDs come from supabase/seed.sql.',
   },
   tags: [
-    { name: 'Orders', description: 'Idempotent order creation, retrieval, and state machine transitions' },
+    { name: 'Orders', description: 'Idempotent order creation, retrieval, state machine transitions, and live SSE tracking' },
+    { name: 'Riders', description: 'Rider location pings, active offers, and atomic offer acceptance' },
     { name: 'Payments', description: 'Signed mock payment webhook with replay protection and auto-cancel' },
+    { name: 'Support', description: 'Grounded AI order support & delay reason classification (never invents a status)' },
+    { name: 'Eval', description: 'Evaluation actor creation hook (enabled when EVAL_HOOKS_ENABLED=true)' },
   ],
   paths: {
     '/api/orders': {
@@ -284,6 +287,226 @@ export const openApiSpec = {
             description: 'Illegal transition (INVALID_ORDER_TRANSITION) or unpaid order (PAYMENT_REQUIRED)',
             content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } } },
           },
+        },
+      },
+    },
+    '/api/orders/{id}/track': {
+      get: {
+        tags: ['Orders'],
+        summary: 'Stream live order tracking (SSE)',
+        description:
+          'Opens a text/event-stream connection for an authorized order participant. Emits initial `status`, then live `location` and `eta` events as the assigned rider pings, with a 15s heartbeat.',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          {
+            name: 'id',
+            in: 'path',
+            required: true,
+            schema: { type: 'string', format: 'uuid' },
+          },
+        ],
+        responses: {
+          '200': {
+            description: 'Server-Sent Events stream (event: status | location | eta)',
+            content: { 'text/event-stream': { schema: { type: 'string' } } },
+          },
+          '401': { description: 'Authentication required' },
+          '404': { description: 'Order not found or inaccessible' },
+        },
+      },
+    },
+    '/api/riders/{id}/location': {
+      post: {
+        tags: ['Riders'],
+        summary: 'Ingest rider location ping',
+        description:
+          'Stores rider coordinates in Redis GEO (`riders:geo`) and freshness in `riders:last_ping`. Riders silent for >= 60s go offline. Publishes live `location` and `eta` events to any active order assigned to this rider.',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          {
+            name: 'id',
+            in: 'path',
+            required: true,
+            schema: { type: 'string', format: 'uuid' },
+            example: '30000000-0000-4000-8000-000000000001',
+          },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['lat', 'lng'],
+                properties: {
+                  lat: { type: 'number', minimum: -90, maximum: 90 },
+                  lng: { type: 'number', minimum: -180, maximum: 180 },
+                },
+              },
+              example: { lat: 12.9716, lng: 77.5946 },
+            },
+          },
+        },
+        responses: {
+          '200': { description: 'Location recorded' },
+          '400': { description: 'Invalid coordinates or rider UUID' },
+          '401': { description: 'Authentication required' },
+          '403': { description: 'Rider can only ping their own ID (admin allowed)' },
+        },
+      },
+    },
+    '/api/riders/{id}/offers': {
+      get: {
+        tags: ['Riders'],
+        summary: 'List active offers for a rider',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          {
+            name: 'id',
+            in: 'path',
+            required: true,
+            schema: { type: 'string', format: 'uuid' },
+          },
+        ],
+        responses: {
+          '200': {
+            description: 'Active offers',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['offers'],
+                  properties: {
+                    offers: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        required: ['offer_id', 'order_id'],
+                        properties: {
+                          offer_id: { type: 'string', format: 'uuid' },
+                          order_id: { type: 'string', format: 'uuid' },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '401': { description: 'Authentication required' },
+          '403': { description: 'Forbidden' },
+        },
+      },
+    },
+    '/api/riders/{id}/offers/{offerId}/accept': {
+      post: {
+        tags: ['Riders'],
+        summary: 'Atomically accept a rider offer',
+        description:
+          'Executes `accept_rider_offer` in Postgres with strict lock ordering (`orders -> rider_offers -> riders`). Rejects late accepts past 30s, already-assigned orders, and riders at capacity.',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
+          { name: 'offerId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
+        ],
+        responses: {
+          '200': { description: 'Offer accepted and order assigned' },
+          '401': { description: 'Authentication required' },
+          '403': { description: 'Forbidden' },
+          '404': { description: 'Offer not found' },
+          '409': { description: 'OFFER_EXPIRED, ORDER_ALREADY_ASSIGNED, or RIDER_AT_CAPACITY' },
+        },
+      },
+    },
+    '/api/support/ask': {
+      post: {
+        tags: ['Support'],
+        summary: 'Ask grounded order support ("Where is my order?" / "Why is it late?")',
+        description:
+          'Runs real read-only tools (`get_order_status`, `get_order_dispatch_state`, `get_rider_live_status`, `classify_delay_reason`) and never invents a status or ETA.',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['order_id', 'question'],
+                properties: {
+                  order_id: { type: 'string', format: 'uuid' },
+                  question: { type: 'string', minLength: 1, maxLength: 500 },
+                },
+              },
+              examples: {
+                where_is_my_order: {
+                  summary: 'Step 10a: Where is my order?',
+                  value: {
+                    order_id: '00000000-0000-4000-8000-000000000001',
+                    question: 'Where is my order?',
+                  },
+                },
+                why_is_it_late: {
+                  summary: 'Step 10b: Why is it late?',
+                  value: {
+                    order_id: '00000000-0000-4000-8000-000000000001',
+                    question: 'Why is it late?',
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': { description: 'Grounded answer with status, delay_reason, eta_minutes, and tool_calls' },
+          '400': { description: 'Invalid order_id or empty question' },
+          '401': { description: 'Authentication required' },
+          '404': { description: 'Order not found or inaccessible' },
+        },
+      },
+    },
+    '/api/eval/actors': {
+      post: {
+        tags: ['Eval'],
+        summary: 'Create test actors for automated evaluation',
+        description: 'Enabled only when EVAL_HOOKS_ENABLED=true; returns 404 otherwise.',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['near'],
+                properties: {
+                  riders: { type: 'integer', minimum: 0, maximum: 200, default: 0 },
+                  restaurants: { type: 'integer', minimum: 0, maximum: 50, default: 0 },
+                  customers: { type: 'integer', minimum: 0, maximum: 100, default: 0 },
+                  near: {
+                    type: 'object',
+                    required: ['lat', 'lng'],
+                    properties: {
+                      lat: { type: 'number', minimum: -90, maximum: 90 },
+                      lng: { type: 'number', minimum: -180, maximum: 180 },
+                    },
+                  },
+                  rider_capacity: { type: 'integer', minimum: 1, maximum: 20, default: 2 },
+                },
+              },
+              example: {
+                riders: 2,
+                restaurants: 1,
+                customers: 1,
+                near: { lat: 12.9716, lng: 77.5946 },
+                rider_capacity: 2,
+              },
+            },
+          },
+        },
+        responses: {
+          '201': { description: 'Actors created with JWT tokens' },
+          '404': { description: 'Eval hooks are disabled' },
         },
       },
     },
