@@ -9,7 +9,8 @@
     "worker:dev": "tsx src/worker.ts",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test test/middleware.test.ts test/userMiddleware.test.ts test/orderTransitions.test.ts test/orderApi.test.ts test/paymentWebhook.test.ts",
-    "mock:payment": "tsx scripts/sendMockPaymentWebhook.ts"
+    "mock:payment": "tsx scripts/sendMockPaymentWebhook.ts",
+    "simulate": "tsx scripts/simulate.ts"
   },
   "keywords": [],
   "author": "",
