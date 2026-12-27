@@ -5,6 +5,8 @@
   "scripts": {
     "build": "tsc",
     "start": "node dist/src/server.js",
+    "worker": "node dist/src/worker.js",
+    "worker:dev": "tsx src/worker.ts",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test test/middleware.test.ts test/userMiddleware.test.ts test/orderTransitions.test.ts test/orderApi.test.ts test/paymentWebhook.test.ts",
     "mock:payment": "tsx scripts/sendMockPaymentWebhook.ts"
@@ -21,6 +23,7 @@
     "express": "^5.3.0",
     "express-sse": "^1.0.0",
     "helmet": "^9.0.0",
+    "ioredis": "^6.2.0",
     "jose": "^6.3.1",
     "pino-http": "^11.0.0",
     "redis": "^6.4.0",
