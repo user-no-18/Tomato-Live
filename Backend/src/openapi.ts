@@ -161,6 +161,10 @@ export const openApiSpec = {
             description: 'Idempotency key reused with a different request',
             content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } } },
           },
+          '429': {
+            description: 'Rate limit exceeded (120 req/min per user/IP)',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } } },
+          },
         },
       },
     },
@@ -208,7 +212,7 @@ export const openApiSpec = {
         tags: ['Orders'],
         summary: 'Transition order status',
         description:
-          'Enforces the strict state machine: PLACED → ACCEPTED (restaurant, payment_status must be SUCCEEDED) | CANCELLED (customer/restaurant/admin), ACCEPTED → READY (restaurant) | CANCELLED (restaurant/admin), READY → PICKED_UP (assigned rider/admin), PICKED_UP → DELIVERED (assigned rider/admin). Even admin cannot bypass illegal edges.',
+          'Enforces the strict state machine: PLACED → ACCEPTED (restaurant, payment_status must be SUCCEEDED) | CANCELLED (customer/restaurant/admin), ACCEPTED → READY (restaurant) | CANCELLED (restaurant/admin), READY → PICKED_UP (assigned rider/admin), PICKED_UP → DELIVERED (assigned rider/admin). Even admin cannot bypass illegal edges. Moving to READY enqueues async BullMQ dispatch with wait-time + retry priority and surge radius widening (5 km → 8 km).',
         security: [{ bearerAuth: [] }],
         parameters: [
           {
@@ -463,6 +467,7 @@ export const openApiSpec = {
           '400': { description: 'Invalid order_id or empty question' },
           '401': { description: 'Authentication required' },
           '404': { description: 'Order not found or inaccessible' },
+          '429': { description: 'Rate limit exceeded (30 req/min per user/IP)' },
         },
       },
     },

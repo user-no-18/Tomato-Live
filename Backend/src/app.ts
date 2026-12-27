@@ -3,6 +3,7 @@ import express, { type Express } from 'express';
 import helmet from 'helmet';
 import * as swaggerUi from 'swagger-ui-express';
 import errorHandler from './middleware/errorHandler.js';
+import { createRateLimiter } from './middleware/rateLimit.js';
 import {
   createOrdersController,
   type OrderReadyHook,
@@ -58,11 +59,16 @@ export function createApp(deps: AppDependencies = {}): Express {
   // Raw body webhook must be mounted before express.json() so HMAC verifies exact bytes.
   app.use('/api/payments', createPaymentsRouter(paymentsController));
   app.use(express.json({ limit: '256kb' }));
-  app.use('/api/orders', createOrdersRouter(ordersController));
+  app.use(
+    '/api/orders',
+    createRateLimiter({ windowMs: 60_000, maxRequests: 120 }),
+    createOrdersRouter(ordersController),
+  );
   app.use('/api/orders', createTrackingRouter(createService, broadcaster));
   app.use('/api/eval', createEvalRouter());
   app.use(
     '/api/support',
+    createRateLimiter({ windowMs: 60_000, maxRequests: 30 }),
     createSupportRouter(
       createSupportService(createSupportTools({ createOrdersService: createService })),
     ),
@@ -74,7 +80,11 @@ export function createApp(deps: AppDependencies = {}): Express {
       deps.offerRepository,
       deps.onLocationPing,
     );
-    app.use('/api/riders', createRidersRouter(ridersController));
+    app.use(
+      '/api/riders',
+      createRateLimiter({ windowMs: 60_000, maxRequests: 240 }),
+      createRidersRouter(ridersController),
+    );
   }
 
   app.get('/openapi.json', (req, res) => res.json(openApiSpec));

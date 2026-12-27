@@ -1,12 +1,12 @@
 import type { Coordinates, RiderLocationStore } from '../riders/riders.contracts.js';
 import {
-  DISPATCH_RADIUS_METERS,
   DISPATCH_RETRY_DELAY_MS,
   MAX_DISPATCH_ATTEMPTS,
   OFFER_TTL_SECONDS,
   type DispatchQueue,
   type OfferRepository,
 } from './dispatch.contracts.js';
+import { calculateDispatchPriority } from './dispatch.priority.js';
 
 export type DispatchOutcome =
   | { status: 'OFFERED'; offerId: string; riderId: string }
@@ -40,10 +40,17 @@ export function createDispatchService(
     attempt = 1,
     nowMs = Date.now(),
   ): Promise<DispatchOutcome> {
+    const priority = calculateDispatchPriority({
+      readyWaitMinutes: 0,
+      retryAttempt: Math.max(0, attempt - 1),
+      waitingOrdersInZone: 0,
+      freeRidersInZone: 0,
+    });
+
     const [nearby, alreadyOffered] = await Promise.all([
       locationStore.findNearbyOnlineRiders(
         restaurantLocation,
-        DISPATCH_RADIUS_METERS,
+        priority.searchRadiusMeters,
         nowMs,
         25,
       ),
